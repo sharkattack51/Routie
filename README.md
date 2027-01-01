@@ -4,6 +4,8 @@ Routieは、ランニングのGPXファイルを大量に読み込み、地図�
 
 時間やペースなどの詳細な記録を分析するよりも、今まで走ってきた場所と線の形を眺めることを目的にしています。
 
+ブラウザで開く: [https://sharkattack51.github.io/Routie/](https://sharkattack51.github.io/Routie/)
+
 <kbd><img src="docs/routie-screenshot.png" alt="screenshot"></kbd>
 
 ## 使い方
