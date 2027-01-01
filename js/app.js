@@ -2,8 +2,8 @@
   // ---------- 設定の保存（localStorage） ----------
   // パネルの設定値とベースマップの種類だけを保存する。GPS の座標・日時は含めない（それは IndexedDB のキャッシュ）。
   // 範囲は index.html の min/max に合わせる。壊れた値・古い値は既定値へ丸める
-  const SETTINGS_KEY = 'gpxoverlay.settings';
-  const DEFAULTS = { opacity: 0.15, weight: 2, color: '#ff6a2b', gradient: false, colorTo: '#2bb5ff', additive: false, coverage: false, coverHeat: false, coverColor: '#3ddc97', coverOp: 0.09, privacyKm: 0, oldDays: 90, place: false, elevFit: true, tiles: true, tileOp: 1, dark: true, base: 'blank' };
+  const SETTINGS_KEY = 'routie.settings';
+  const DEFAULTS = { opacity: 0.8, weight: 1, color: '#ff6a2b', gradient: false, colorTo: '#2bb5ff', additive: false, coverage: false, coverHeat: false, coverColor: '#3ddc97', coverOp: 0.09, privacyKm: 1.5, oldDays: 90, place: false, elevFit: true, tiles: true, tileOp: 0.3, dark: true, base: 'blank' };
   const BASE_IDS = ['blank', 'pale', 'std', 'photo', 'relief', 'osm'];
   const numIn = (v, min, max, def) => {
     const n = parseFloat(v);
@@ -95,23 +95,34 @@
   }, null, { position: 'topleft' }).addTo(map);
   map.on('baselayerchange', e => { baseId = BASE_IDS.find(id => basemaps[id] === e.layer); saveSettings(); });
 
-  // ---------- フィットボタン（左上、ズーム/レイヤー切替の下） ----------
-  // ルート＝地図に出ている全ルート（fitAll）、日本・関東＝上の AREA_JAPAN / AREA_KANTO（関東は東京都（島しょ部を除く）＋神奈川県）
-  const fitControl = L.control({ position: 'topleft' });
-  fitControl.onAdd = () => {
-    const bar = L.DomUtil.create('div', 'leaflet-bar fit-bar');
-    [['ルートにフィット', 'ルート', () => fitAll()],
-     ['日本にフィット', '日本', () => map.fitBounds(AREA_JAPAN)],
-     ['関東（東京・神奈川）にフィット', '関東', () => map.fitBounds(AREA_KANTO)]].forEach(([title, label, run]) => {
-      const a = L.DomUtil.create('a', '', bar);
-      a.href = '#'; a.title = title; a.textContent = label;
-      a.setAttribute('role', 'button'); a.setAttribute('aria-label', title);
-      L.DomEvent.on(a, 'click', e => { L.DomEvent.stop(e); run(); }); // stop: 地図のクリック（選択解除）に伝えない・# へ飛ばない
-    });
-    L.DomEvent.disableClickPropagation(bar);
-    return bar;
-  };
-  fitControl.addTo(map);
+  // ---------- 左上のボタン列（上から レイヤー切替 → フィット → ズーム → 読み込み。追加した順に並ぶ） ----------
+  // ルート＝地図に出ている全ルート（fitAll）、関東・日本＝上の AREA_KANTO / AREA_JAPAN（関東は東京都（島しょ部を除く）＋神奈川県）
+  addButtonBar('fit-bar', [
+    ['ルートにフィット', 'ルート', () => fitAll()],
+    ['関東（東京・神奈川）にフィット', '関東', () => map.fitBounds(AREA_KANTO)],
+    ['日本にフィット', '日本', () => map.fitBounds(AREA_JAPAN)]]);
+  map.zoomControl.addTo(map); // 地図の作成時に先頭へ入っているので、ここで付け直してフィットボタンの下へ移す
+  // 読み込みボタン（ズームの下。設定パネルの開閉に関係なく常に出す）
+  addButtonBar('fit-bar', [
+    ['gpx 読み込み（表示中のルートとキャッシュを、選んだ .zip / .gpx に入れ替える）', 'gpx 読み込み', () => openPicker('replace')],
+    ['追加読み込み（表示中のルートに、選んだ .zip / .gpx を足す）', '追加読み込み', () => openPicker('add')]]);
+
+  // 左上に文字のボタンを並べる。items は [説明, ラベル, 押したときの処理]
+  function addButtonBar(cls, items) {
+    const control = L.control({ position: 'topleft' });
+    control.onAdd = () => {
+      const bar = L.DomUtil.create('div', `leaflet-bar ${cls}`);
+      items.forEach(([title, label, run]) => {
+        const a = L.DomUtil.create('a', '', bar);
+        a.href = '#'; a.title = title; a.textContent = label;
+        a.setAttribute('role', 'button'); a.setAttribute('aria-label', title);
+        L.DomEvent.on(a, 'click', e => { L.DomEvent.stop(e); run(); }); // stop: 地図のクリック（選択解除）に伝えない・# へ飛ばない
+      });
+      L.DomEvent.disableClickPropagation(bar);
+      return bar;
+    };
+    control.addTo(map);
+  }
 
   // ---------- 選択ルートのアニメーション用の描画先とボタン ----------
   // 動く点・通過済みの線は専用の Canvas に描く。毎フレームの再描画が、数千本ある通常の線の Canvas に及ばないようにする
@@ -137,7 +148,7 @@
   let oldOpen = false; // 「最近行っていないルート」パネルの開閉状態（保存しない）。applyYearFilter（renderOld）が読むので同じく早めに宣言する
   let oldPick = null; // 同パネルで抽選済みのコースの代表ラン（Run[]）。開閉では保持する（更新ボタンでだけ引き直す）。年フィルタの追随で据え置くためにも持つ
   let recentDays = 90; // 「最近行っていないルート」で抽選から外す直近の日数（#oldDays。saveSettings が読む。0 で除外なし）。renderOld が読む
-  const courseCache = new Map(); // 同パネルの groupCourses の結果キャッシュ（キー: 年フィルタの範囲 `${yearLo}:${yearHi}`）。runs が変わる addRun・クリアで破棄する
+  const courseCache = new Map(); // 同パネルの groupCourses の結果キャッシュ（キー: 年フィルタの範囲 `${yearLo}:${yearHi}`）。runs が変わる addRun・clearRuns で破棄する
 
   // ---------- ズームの数値入力（＋/－ボタンの間） ----------
   // 0.1 刻みに丸めて、現在のタイル種別の最小〜最大に収める。空・非数は null（呼び出し側で現在値に戻す）
@@ -171,7 +182,7 @@
   // ---------- 状態 ----------
   const runs = []; // { name, date, km, line, latlngs, cum }（cum は addRun で付与。キャッシュには保存しない）
   const names = new Set();
-  const style = { opacity: 0.15, weight: 2, color: '#ff6a2b' };
+  const style = { opacity: DEFAULTS.opacity, weight: DEFAULTS.weight, color: DEFAULTS.color };
   const gradient = { on: false, to: '#2bb5ff' }; // 年でグラデーション: color（古い年）→ to（新しい年）を補間
   let privacyM = 0; // プライバシー半径（m）。始点・終点からこの距離を表示から隠す。0 で OFF
   let placeOn = false; // 始点・終点の地名表示（#place。saveSettings が読む）。ON のときだけ地理院の API へ座標を送る
@@ -370,8 +381,8 @@
   // 標高グラフのホバー位置を示す点（アニメーションと同じ最上位ペイン。クリックを塞がない）。1 個を使い回す
   function showHover(pos) {
     if (hoverDot) hoverDot.setLatLng(pos);
-    else hoverDot = L.circleMarker(pos, { renderer: animRenderer, radius: 6, color: '#ff6a2b', weight: 3,
-      fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(map);
+    else hoverDot = L.circleMarker(pos, { renderer: animRenderer, radius: 6, color: '#fff', weight: 3,
+      fillColor: '#ff6a2b', fillOpacity: 1, interactive: false }).addTo(map);
   }
   function hideHover() {
     if (hoverDot) { hoverDot.remove(); hoverDot = null; }
@@ -739,7 +750,7 @@
     }
     const ref = Math.max(...dated.map(r => r.date.getTime())); // 基準日＝表示中のランの最新日時
     base.textContent = `基準: 最新ラン ${fmtDate(new Date(ref))}`;
-    const cacheKey = `${yearLo}:${yearHi}`; // list は年フィルタの範囲だけで決まる。runs が変わる addRun・クリアで courseCache ごと破棄する
+    const cacheKey = `${yearLo}:${yearHi}`; // list は年フィルタの範囲だけで決まる。runs が変わる addRun・clearRuns で courseCache ごと破棄する
     if (!courseCache.has(cacheKey)) courseCache.set(cacheKey, groupCourses(list).filter(c => c.last));
     const all = courseCache.get(cacheKey);
     // 直近 recentDays 日以内のコースは抽選から外す（最近走ったコースを出さない）。対象が OLD_N 件に満たなければ、直近のうち古いものから足りない分だけ補う
@@ -877,10 +888,10 @@
     if (selected && !map.hasLayer(selected.line)) select(null);
     else if (selected) refreshSimilar(); // 表示中のランが変わったので、関連ルートの一覧と強調も探し直す
     updateStats();
-    renderStats(); // 統計パネルが開いていれば追随（読み込み・クリアも refreshYears 経由でここに来る）
+    renderStats(); // 統計パネルが開いていれば追随（読み込み・入れ替えも refreshYears 経由でここに来る）
     renderRank(); // ランキングパネルも同様に追随
     renderOld(); // 最近行っていないルートのパネルも同様に追随
-    updateCoverage(); // 表示中のランが変わったので踏破エリアも更新（読み込み・クリアも refreshYears 経由でここに来る）
+    updateCoverage(); // 表示中のランが変わったので踏破エリアも更新（読み込み・入れ替えも refreshYears 経由でここに来る）
   }
 
   // つまみ・ラベル・塗りを yearLo/yearHi に合わせる
@@ -894,7 +905,7 @@
     $('yHi').style.zIndex = yearLo > (yearMin + yearMax) / 2 ? 1 : 2;
   }
 
-  // 読み込み・クリアのたびに、年の範囲を再計算して全範囲へリセットする（古い絞り込みを残さない）
+  // 読み込み・入れ替えのたびに、年の範囲を再計算して全範囲へリセットする（古い絞り込みを残さない）
   function refreshYears() {
     const years = runs.filter(r => r.date).map(r => r.date.getFullYear());
     yearMin = years.length ? Math.min(...years) : 0;
@@ -1057,7 +1068,7 @@
     animButton.title = anim ? 'アニメーションを止めて元に戻す' : '選択したルートの開始点から終了点へ点を動かす';
   }
 
-  // 止めて点と強調線を消す。選択の変更と、表示を変える操作（プライバシー半径・年フィルタ・クリア）からも呼ぶ（動いていなければ何もしない）
+  // 止めて点と強調線を消す。選択の変更と、表示を変える操作（プライバシー半径・年フィルタ・入れ替え）からも呼ぶ（動いていなければ何もしない）
   function stopAnim() {
     if (!anim) return;
     cancelAnimationFrame(anim.raf);
@@ -1077,8 +1088,8 @@
       pts, cum,
       trail: L.polyline([], { renderer: animRenderer, color, weight: style.weight + 2, opacity: 1,
         lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map),
-      dot: L.circleMarker(pts[0], { renderer: animRenderer, radius: 6, color, weight: 3,
-        fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(map),
+      dot: L.circleMarker(pts[0], { renderer: animRenderer, radius: 6, color: '#fff', weight: 3,
+        fillColor: '#ff6a2b', fillOpacity: 1, interactive: false }).addTo(map),
       speed: Math.max(1, cum[cum.length - 1]) / ANIM_MS, t0: performance.now(), raf: 0
     };
     const tick = now => {
@@ -1127,7 +1138,7 @@
   // ---------- キャッシュ（IndexedDB） ----------
   // 解析済みの経路だけを保存する（元の GPX/zip は保存しない。標高は latlngs の 3 要素目として入る。旧キャッシュには無い）。
   // キー 'runs' = 全ランの経路、'meta' = 件数と保存日時（起動時の表示を軽くするため分離）
-  const DB_NAME = 'gpxoverlay', STORE = 'cache';
+  const DB_NAME = 'routie', STORE = 'cache';
 
   function idbRun(mode, work) {
     return new Promise((resolve, reject) => {
@@ -1163,15 +1174,14 @@
 
   function deleteAll(s) { s.delete('meta'); return s.delete('runs'); }
 
-  // キャッシュの有無に応じて、選択画面の項目とパネルのボタンを更新する
+  // キャッシュの有無を返し、設定パネルの「キャッシュ削除」の有効/無効を合わせる
   async function refreshCacheUI() {
     const meta = await cacheOp('readonly', s => s.get('meta'));
-    $('cacheBox').classList.toggle('show', !!meta);
     $('cacheDelPanel').disabled = !meta;
-    if (meta) $('cacheInfo').textContent =
-      `キャッシュ: ${meta.count} 件（${new Date(meta.savedAt).toLocaleString('ja-JP')} 保存）`;
+    return !!meta;
   }
 
+  // 起動時に、キャッシュの全ランを表示する（start から呼ぶ）
   async function loadCache() {
     showLoading('キャッシュを読み込み中…');
     await yieldIfNeeded(true);
@@ -1183,23 +1193,36 @@
       await drawRuns(list);
       refreshYears();
       if (list.length) map.fitBounds(AREA_KANTO); // 読み込み後は関東へ（全ルートへは「ルート」ボタン）
-      drop.classList.toggle('hidden', runs.length > 0);
     } catch (err) {
       console.error(err);
-      $('statSub').textContent = `キャッシュの読み込みに失敗しました: ${err.message}`;
+      $('dropNote').textContent = 'キャッシュを読み込めませんでした。ページの再読み込みで直ることがあります（ファイルを選ぶと、キャッシュはその内容で上書きされます）';
     } finally {
       hideLoading();
     }
   }
 
-  async function loadFiles(fileList) {
+  // 表示中の全ランを消す（入れ替え用。キャッシュには触れない）
+  function clearRuns() {
+    stopAnim(); runs.forEach(r => r.line.remove()); runs.length = 0; names.clear(); courseCache.clear();
+    select(null); refreshYears();
+  }
+
+  // 起動時の表示。キャッシュがあればそのまま表示し、無ければ（読めなければ）ファイル選択の画面を出す
+  async function start() {
+    if (await refreshCacheUI()) await loadCache();
+    drop.classList.toggle('hidden', runs.length > 0);
+  }
+
+  // replace = true なら、表示中のランを選んだファイルの内容に入れ替える（false は追加）
+  async function loadFiles(fileList, replace = false) {
     const files = [...fileList];
+    $('dropNote').textContent = '';
     showLoading('ファイルを展開中…');
     await yieldIfNeeded(true);
     try {
       // 1. 対象エントリを集める（同名は重複として除外）
       const items = [];
-      const seen = new Set(names);
+      const seen = new Set(replace ? [] : names); // 入れ替えでは、表示中と同じ名前も読む
       const push = (name, read) => {
         const base = name.split('/').pop();
         if (seen.has(base)) return;
@@ -1229,7 +1252,8 @@
         await yieldIfNeeded();
       }
 
-      // 3. 描画
+      // 3. 描画（入れ替えは、読めたランがあるときだけ。壊れたファイルで今の表示を消さない）
+      if (replace && parsed.length) clearRuns();
       await drawRuns(parsed);
 
       refreshYears();
@@ -1258,17 +1282,18 @@
     e.preventDefault(); drop.classList.remove('over');
     if (t === 'dragleave' && e.relatedTarget === null && runs.length) drop.classList.add('hidden');
   }));
-  window.addEventListener('drop', e => { if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
+  window.addEventListener('drop', e => {
+    // 読み込み中は受け付けない（起動時のキャッシュ読み込みと重なると、途中までのランでキャッシュを上書きしてしまう）
+    if ($('loading').classList.contains('show')) return;
+    if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files);
+  });
 
-  $('pick').onclick = $('add').onclick = () => $('file').click();
-  $('file').onchange = e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; };
-  $('clear').onclick = () => {
-    stopAnim(); runs.forEach(r => r.line.remove()); runs.length = 0; names.clear(); courseCache.clear();
-    select(null); refreshYears(); drop.classList.remove('hidden');
-    refreshCacheUI();
-  };
-  $('cacheLoad').onclick = loadCache;
-  $('cacheDel').onclick = $('cacheDelPanel').onclick = async () => {
+  // ファイル選択後の動作: 'add'＝表示中に追加 / 'replace'＝入れ替え。開くたびに設定する（キャンセルしても次に影響しない）
+  let pickMode = 'add';
+  function openPicker(mode) { pickMode = mode; $('file').click(); }
+  $('pick').onclick = () => openPicker('add');
+  $('file').onchange = e => { if (e.target.files.length) loadFiles(e.target.files, pickMode === 'replace'); e.target.value = ''; };
+  $('cacheDelPanel').onclick = async () => {
     await cacheOp('readwrite', deleteAll);
     await refreshCacheUI();
   };
@@ -1377,5 +1402,5 @@
   // 初期表示。前回の設定を復元する（コントロールは autocomplete="off" でブラウザのフォーム復元を止めている）
   applySettings(saved);
   map.on('click', () => select(null));
-  refreshCacheUI(); // リロード直後に、キャッシュがあれば選択画面へ表示する
+  start();
 })();
