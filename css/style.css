@@ -156,12 +156,15 @@ button { background: #2b2b2b; color: #eee; border: 1px solid #444; border-radius
   padding: 5px 10px; cursor: pointer; }
 button:hover { background: #3a3a3a; }
 #drop { position: absolute; inset: 0; z-index: 2000; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 12px; background: rgba(0,0,0,.72);
+  align-items: center; gap: 12px; padding: 24px; overflow-y: auto; background: rgba(0,0,0,.72);
   font-size: 18px; text-align: center; }
+/* 上下中央に置く。justify-content: center だと、高さが足りないとき上側がはみ出してスクロールでも読めない */
+#drop > :first-child { margin-top: auto; }
+#drop > :last-child { margin-bottom: auto; }
 #drop.hidden { display: none; }
 #drop small { color: #aaa; font-size: 13px; }
 #drop.over { background: rgba(255,106,43,.25); outline: 3px dashed #ff6a2b; outline-offset: -16px; }
-#dropNote { color: #ffb38f; font-size: 14px; }
+#dropNote { color: #ffb38f; font-size: 14px; white-space: pre-line; } /* 文言の \n で改行する */
 #dropNote:empty { display: none; }
 button:disabled { opacity: .4; cursor: default; }
 #loading { position: absolute; inset: 0; z-index: 3000; display: none; flex-direction: column;

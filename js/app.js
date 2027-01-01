@@ -1195,7 +1195,7 @@
       if (list.length) map.fitBounds(AREA_KANTO); // 読み込み後は関東へ（全ルートへは「ルート」ボタン）
     } catch (err) {
       console.error(err);
-      $('dropNote').textContent = 'キャッシュを読み込めませんでした。ページの再読み込みで直ることがあります（ファイルを選ぶと、キャッシュはその内容で上書きされます）';
+      $('dropNote').textContent = 'キャッシュを読み込めませんでした。\nページの再読み込みで直ることがあります\n（ファイルを選ぶと、\nキャッシュはその内容で上書きされます）';
     } finally {
       hideLoading();
     }

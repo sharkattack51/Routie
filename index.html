@@ -12,11 +12,11 @@
 
 <!-- ファイル選択の画面。キャッシュが無いとき（と、ファイルをドラッグしている間）だけ出す。起動直後に一瞬見えないよう、隠した状態で始める -->
 <div id="drop" class="hidden">
-  <div>gpx.zip または .gpx ファイルをここにドラッグ&amp;ドロップ</div>
+  <div>gpx.zip または .gpx ファイルを<br>ここにドラッグ&amp;ドロップ</div>
   <button id="pick">ファイルを選択…</button>
   <div id="dropNote"></div>
-  <small>ファイルはブラウザ内だけで処理され、外部には送信されません（地図タイルのみ取得します）<br>
-    解析済みの経路（座標・日時・標高）はこのブラウザ内（IndexedDB）に保存され、次回からは自動で表示されます。設定パネルの「キャッシュ削除」で消せます</small>
+  <small>ファイルはブラウザ内だけで処理され、<br>外部には送信されません<br>（地図タイルのみ取得します）</small>
+  <small>解析済みの経路（座標・日時・標高）は<br>このブラウザ内（IndexedDB）に保存され、<br>次回からは自動で表示されます。<br>設定パネルの「キャッシュ削除」で消せます</small>
 </div>
 <input id="file" type="file" accept=".zip,.gpx" multiple hidden>
 
